@@ -13,37 +13,40 @@ class Pages {
   volatile BluetoothSocket sock; volatile ServerSocket server; volatile boolean wantCodes;
   volatile String obd="Tap CONNECT",codes="",cool="--",volt="--",load="--",thr="--"; volatile int rpm;
   String url=""; long wxAt; final ArrayList<double[]> trail=new ArrayList<>();
-  final String[] ICON={"12,3 20,21 12,16 4,21 12,3","9,18 9,5 19,3 19,16;5,18 9,18 9,21 5,21 5,18;15,16 19,16 19,19 15,19 15,16",
-    "6,3 10,4 10,9 8,10 14,16 15,14 20,15 21,19 17,21 9,17 4,9 3,6 6,3","4,4 9,4 9,9 4,9 4,4;15,4 20,4 20,9 15,9 15,4;4,15 9,15 9,20 4,20 4,15;15,15 20,15 20,20 15,20 15,15",
-    "12,4 18,8 18,16 12,20 6,16 6,8 12,4;12,4 12,20","3,7 21,7;3,17 21,17;8,4 8,10;16,14 16,20","8,20 8,4 15,4 18,7 15,12 8,12"};
+  boolean armed; float shown;
   Pages(MainActivity m){a=m;}
   int ac(){return a.ACCENTS[a.sp.getInt("accent",0)];}
 
   void icon(Canvas c,Paint p,int i,float x,float y){
-    p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(2.5f);p.setColor(ac());
-    for(String line:ICON[i].split(";")){Path path=new Path();boolean first=true;
-      for(String pt:line.split(" ")){String[] q=pt.split(",");float px=x+Integer.parseInt(q[0])*1.4f,py=y+Integer.parseInt(q[1])*1.4f;
-        if(first)path.moveTo(px,py);else path.lineTo(px,py);first=false;} c.drawPath(path,p);}
-    p.setStyle(Paint.Style.FILL);p.setStrokeWidth(1);}
+    int[] r={R.drawable.ic_nav,R.drawable.ic_music,R.drawable.ic_phone,R.drawable.ic_apps,R.drawable.ic_dim,R.drawable.ic_settings,R.drawable.ic_park};
+    a.ico(c,r[i],(int)x+17,(int)y+17,32);}
 
   String tile(int m){long min=(android.os.SystemClock.elapsedRealtime()-a.start)/60000;
     return m==0?min+" min":m==1?String.format("%.1f km",a.metres/1000):m==2?""+(int)a.speed:a.sp.getString("wx","--");}
 
   void radar(Canvas c,Paint p){
-    p.setStyle(Paint.Style.STROKE);p.setColor(ac()&0x55ffffff);
-    for(int r=22;r<=66;r+=22)c.drawCircle(844,78,r,p);
-    if(a.last!=null)for(double[] d:trail){float x=(float)((d[1]-a.last.getLongitude())*40000),y=(float)((a.last.getLatitude()-d[0])*40000);
-      if(x*x+y*y<4356)c.drawCircle(844+x,78+y,2,p);}
-    p.setStyle(Paint.Style.FILL);}
+    c.save();c.clipRect(674,10,1014,290);c.drawColor(0xff0d0f14);
+    c.save();c.rotate(-22,844,80);p.setColor(0xff252a36);
+    float off=a.last==null?0:(float)((a.last.getLatitude()*20000)%48);
+    for(int i=-7;i<=7;i++){p.setStrokeWidth(i%3==0?7:2);c.drawLine(844+i*48,-260,844+i*48,520,p);c.drawLine(500,80+i*48+off,1190,80+i*48+off,p);}
+    c.restore();
+    float t=(android.os.SystemClock.elapsedRealtime()%2500)/2500f;
+    p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(3);p.setColor((ac()&0xffffff)|((int)(200*(1-t))<<24));c.drawCircle(844,80,12+56*t,p);
+    p.setStyle(Paint.Style.FILL);p.setStrokeWidth(1);
+    c.save();c.rotate(a.last==null?0:a.last.getBearing(),844,80);
+    Path q=new Path();q.moveTo(844,58);q.lineTo(860,98);q.lineTo(844,89);q.lineTo(828,98);q.close();p.setColor(ac());c.drawPath(q,p);
+    c.restore();c.restore();}
 
   void fix(){
     double la=a.last.getLatitude(),lo=a.last.getLongitude(); trail.add(new double[]{la,lo}); if(trail.size()>120)trail.remove(0);
-    long now=a.last.getTime(); float v=a.speed;
-    if(v<1){run=false;t0=now;}
-    else if(!run&&prevV<1&&t0>0){run=true;st=new float[3];}
-    if(run)for(int i=0;i<3;i++){int target=i==0?60:i==1?80:100;
-      if(st[i]==0&&v>=target&&v>prevV){st[i]=(prevT+(now-prevT)*(target-prevV)/(v-prevV)-t0)/1000f;
+    long now=android.os.SystemClock.elapsedRealtime(); float v=a.speed;
+    if(v<=2){armed=true;run=false;}
+    else if(armed&&v>=3){armed=false;run=true;t0=now;st=new float[3];prevV=v;prevT=now;}
+    if(run){for(int i=0;i<3;i++){int target=i==0?60:i==1?80:100;
+      if(st[i]==0&&v>=target){float f=v>prevV?Math.max(0,(target-prevV)/(v-prevV)):1;
+        st[i]=(prevT+(now-prevT)*f-t0)/1000f;
         float best=a.sp.getFloat("best"+target,0);if(best==0||st[i]<best)a.sp.edit().putFloat("best"+target,st[i]).apply();}}
+      if(st[2]>0)run=false;}
     prevV=v;prevT=now;
     if(System.currentTimeMillis()-wxAt>900000){wxAt=System.currentTimeMillis();
       final String u="https://api.open-meteo.com/v1/forecast?current_weather=true&latitude="+la+"&longitude="+lo;
@@ -64,8 +67,11 @@ class Pages {
     p.setStrokeWidth(1);a.dash.text(c,""+(int)v,x,245,56,-1);a.dash.text(c,label,x,285,18,ac());}
 
   void draw(Canvas c){
-    Paint p=a.dash.p; a.dash.text(c,"‹ BACK",70,45,22,ac());
-    if(a.page==1){gauge(c,p,300,a.speed,180,"KM/H");gauge(c,p,724,run?(prevT-t0)/1000f:0,30,"SECONDS");
+    Paint p=a.dash.p; a.dash.text(c,"BACK",70,45,22,ac());
+    if(a.page==1){shown+=(a.speed-shown)*.15f;gauge(c,p,300,shown,180,"KM/H");
+      gauge(c,p,724,run?(android.os.SystemClock.elapsedRealtime()-t0)/1000f:Math.max(st[0],Math.max(st[1],st[2])),30,"SECONDS");
+      a.dash.text(c,run?"RUNNING":armed?"ARMED":"STOP, THEN ARM",512,80,24,ac());
+      a.dash.box(c,412,362,612,408);a.dash.text(c,"ARM / RESET",512,393,22,-1);
       for(int i=0;i<3;i++){int t=i==0?60:i==1?80:100;float b=a.sp.getFloat("best"+t,0);
         a.dash.text(c,"0–"+t+":  "+(st[i]>0?String.format("%.1f s",st[i]):"--"),212+i*300,440,30,-1);
         a.dash.text(c,"Best "+(b>0?String.format("%.1f s",b):"--"),212+i*300,480,20,ac());}
@@ -86,12 +92,13 @@ class Pages {
         p.setStrokeWidth(12);p.setColor(ac()&0x33ffffff);c.drawPath(path,p);p.setStrokeWidth(3);p.setColor(ac());c.drawPath(path,p);}
       p.setStrokeWidth(1);p.setStyle(Paint.Style.FILL);
       a.dash.text(c,a.meta("android.media.metadata.TITLE","No music"),512,80,28,-1);
-      a.dash.text(c,"⏮",362,540,60,ac());a.dash.text(c,a.playing()?"⏸":"▶",512,540,70,-1);a.dash.text(c,"⏭",662,540,60,ac());}
+      a.ico(c,R.drawable.ic_prev,362,520,60);a.ico(c,a.playing()?R.drawable.ic_pause:R.drawable.ic_play,512,520,76);a.ico(c,R.drawable.ic_next,662,520,60);}
     else{a.dash.text(c,"Join the same Wi-Fi, then type this on your phone",512,240,28,-1);a.dash.text(c,url,512,330,44,ac());}}
 
   boolean tap(float x,float y,boolean held){
     if(a.page>0){
       if(x<160&&y<70)close();
+      else if(a.page==1&&x>412&&x<612&&y>362&&y<408){if(a.speed<3){armed=true;run=false;st=new float[3];}}
       else if(a.page==2&&y>415&&y<480){if(x>540)wantCodes=true;else connect();}
       else if(a.page==3&&y>470)a.media(x<437?0:x>587?2:1);
       return true;}
